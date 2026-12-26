@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>智能记账本</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background: #f5f6fa; color: #333; padding-bottom: 70px; }
+        .page { display: none; padding: 16px; }
+        .page.active { display: block; }
+        
+        /* 记账页 */
+        .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .type-switch { display: flex; background: #f0f2f5; border-radius: 8px; margin-bottom: 16px; }
+        .type-btn { flex: 1; text-align: center; padding: 10px; border-radius: 8px; cursor: pointer; font-weight: 500; color: #666; }
+        .type-btn.active { background: #fff; color: #1677ff; box-shadow: 0 2px 4px rgba(0,0,0,0.08); }
+        .input-group { margin-bottom: 14px; }
+        .input-group label { display: block; font-size: 14px; color: #666; margin-bottom: 6px; }
+        .input-group input, .input-group select {
+            width: 100%; padding: 12px; border: 1px solid #e8e8e8; border-radius: 8px; font-size: 16px; background: #fafafa;
+        }
+        .input-group input:focus, .input-group select:focus { outline: none; border-color: #1677ff; background: #fff; }
+        .amount-input { font-size: 28px !important; font-weight: 600; color: #1677ff; }
+        .save-btn {
+            width: 100%; padding: 14px; background: #1677ff; color: #fff; border: none; border-radius: 8px;
+            font-size: 16px; font-weight: 500; cursor: pointer; margin-top: 8px;
+        }
+        .save-btn:active { background: #0f5ccc; }
+        .record-list { margin-top: 16px; }
+        .record-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+        .record-left .category { font-weight: 500; }
+        .record-left .remark { font-size: 12px; color: #999; margin-top: 2px; }
+        .record-amount.expense { color: #ff4d4f; }
+        .record-amount.income { color: #52c41a; }
+
+        /* 统计页 */
+        .stat-card { text-align: center; }
+        .stat-title { font-size: 14px; color: #666; margin-bottom: 6px; }
+        .stat-value { font-size: 24px; font-weight: 600; color: #333; }
+        .chart-container { position: relative; height: 240px; margin: 16px 0; }
+        .tab-sub { display: flex; border-bottom: 1px solid #f0f0f0; margin-bottom: 12px; }
+        .tab-sub-item { flex: 1; text-align: center; padding: 10px; cursor: pointer; color: #666; font-size: 14px; }
+        .tab-sub-item.active { color: #1677ff; border-bottom: 2px solid #1677ff; font-weight: 500; }
+        .sub-page { display: none; }
+        .sub-page.active { display: block; }
+
+        /* 设置页 */
+        .setting-item { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid #f0f0f0; }
+        .setting-btn {
+            width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #d9d9d9; background: #fff;
+            border-radius: 8px; cursor: pointer; font-size: 14px;
+        }
+        .danger { color: #ff4d4f; border-color: #ffccc7; }
+
+        /* 底部导航 */
+        .tab-bar {
+            position: fixed; bottom: 0; left: 0; right: 0; height: 60px; background: #fff;
+            display: flex; border-top: 1px solid #f0f0f0; z-index: 100;
+        }
+        .tab-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; color: #999; font-size: 12px; }
+        .tab-item.active { color: #1677ff; }
+        .tab-icon { font-size: 20px; margin-bottom: 2px; }
+
+        .tip { font-size: 12px; color: #999; text-align: center; margin-top: 8px; }
+    </style>
+</head>
+<body>
+    <!-- 记账页 -->
+    <div id="page-add" class="page active">
+        <div class="card">
+            <div class="type-switch">
+                <div class="type-btn active" data-type="expense" onclick="switchType('expense')">支出</div>
+                <div class="type-btn" data-type="income" onclick="switchType('income')">收入</div>
+            </div>
+            
+            <div class="input-group">
+                <label>金额</label>
+                <input type="number" id="amount" class="amount-input" placeholder="0.00" step="0.01">
+            </div>
+
+            <div class="input-group">
+                <label>备注（输入后自动分类）</label>
+                <input type="text" id="remark" placeholder="例如：早餐、地铁、工资" onblur="autoClassify()">
+            </div>
+
+            <div class="input-group">
+                <label>分类</label>
+                <select id="category"></select>
+            </div>
+
+            <div class="input-group">
+                <label>日期</label>
+                <input type="date" id="date">
+            </div>
+
+            <button class="save-btn" onclick="saveRecord()">保存记账</button>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-bottom: 12px; font-size: 16px;">最近记录</h3>
+            <div id="recentList" class="record-list"></div>
+        </div>
+    </div>
+
+    <!-- 统计页 -->
+    <div id="page-stat" class="page">
+        <div class="card stat-card">
+            <div class="stat-title">本月总支出</div>
+            <div class="stat-value" id="monthExpense">¥0.00</div>
+        </div>
+
+        <div class="tab-sub">
+            <div class="tab-sub-item active" onclick="switchSubTab('day')">每日明细</div>
+            <div class="tab-sub-item" onclick="switchSubTab('category')">分类占比</div>
+            <div class="tab-sub-item" onclick="switchSubTab('month')">月度趋势</div>
+        </div>
+
+        <div class="card">
+            <div id="sub-day" class="sub-page active">
+                <div id="dayList"></div>
+            </div>
+            <div id="sub-category" class="sub-page">
+                <div class="chart-container">
+                    <canvas id="categoryChart"></canvas>
+                </div>
+            </div>
+            <div id="sub-month" class="sub-page">
+                <div class="chart-container">
+                    <canvas id="monthChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 设置页 -->
+    <div id="page-setting" class="page">
+        <div class="card">
+            <div class="input-group">
+                <label>DeepSeek API Key</label>
+                <input type="text" id="apiKey" placeholder="输入你的API Key">
+                <div class="tip">智能自动分类功能需要填写，数据仅保存在本地</div>
+            </div>
+            <button class="setting-btn" onclick="saveApiKey()">保存密钥</button>
+        </div>
+
+        <div class="card">
+            <button class="setting-btn" onclick="exportData()">导出备份数据</button>
+            <button class="setting-btn" onclick="document.getElementById('importFile').click()">导入备份数据</button>
+            <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)">
+            <button class="setting-btn danger" onclick="clearAllData()">清空所有数据</button>
+        </div>
+
+        <div class="tip">数据全部保存在手机本地，请注意定期备份</div>
+    </div>
+
+    <!-- 底部导航 -->
+    <div class="tab-bar">
+        <div class="tab-item active" onclick="switchPage('add')">
+            <div class="tab-icon">📝</div>
+            <div>记账</div>
+        </div>
+        <div class="tab-item" onclick="switchPage('stat')">
+            <div class="tab-icon">📊</div>
+            <div>统计</div>
+        </div>
+        <div class="tab-item" onclick="switchPage('setting')">
+            <div class="tab-icon">⚙️</div>
+            <div>设置</div>
+        </div>
+    </div>
+
+    <script>
+        // 分类配置
+        const categories = {
+            expense: ['餐饮', '交通', '购物', '娱乐', '居住', '医疗', '教育', '其他'],
+            income: ['工资', '兼职', '理财', '其他']
+        };
+        let currentType = 'expense';
+        let categoryChart = null;
+        let monthChart = null;
+
+        // 初始化
+        window.onload = function() {
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('date').value = today;
+            updateCategoryOptions();
+            renderRecentList();
+            
+            const savedKey = localStorage.getItem('deepseek_api_key');
+            if (savedKey) document.getElementById('apiKey').value = savedKey;
+        };
+
+        // 切换收支类型
+        function switchType(type) {
+            currentType = type;
+            document.querySelectorAll('.type-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelector(`.type-btn[data-type="${type}"]`).classList.add('active');
+            updateCategoryOptions();
+        }
+
+        // 更新分类下拉框
+        function updateCategoryOptions() {
+            const select = document.getElementById('category');
+            select.innerHTML = '';
+            categories[currentType].forEach(cat => {
+                const option = document.createElement('option');
+                option.value = cat;
+                option.textContent = cat;
+                select.appendChild(option);
+            });
+        }
+
+        // 自动分类
+        async function autoClassify() {
+            const remark = document.getElementById('remark').value.trim();
+            const apiKey = localStorage.getItem('deepseek_api_key');
+            if (!remark || !apiKey) return;
+
+            try {
+                const prompt = `你是记账分类助手。请从以下分类中选择最匹配的一项，只返回分类名称，不要任何多余文字。
+可选支出分类：${categories.expense.join('、')}
+可选收入分类：${categories.income.join('、')}
+当前收支类型：${currentType === 'expense' ? '支出' : '收入'}
+用户备注：${remark}
+分类：`;
+
+                const res = await fetch('https://api.deepseek.com/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${apiKey}`
+                    },
+                    body: JSON.stringify({
+                        model: 'deepseek-chat',
+                        messages: [{ role: 'user', content: prompt }],
+                        temperature: 0.1
+                    })
+                });
+
+                const data = await res.json();
+                const result = data.choices[0].message.content.trim();
+                const validList = categories[currentType];
+                if (validList.includes(result)) {
+                    document.getElementById('category').value = result;
+                }
+            } catch (e) {
+                // 分类失败不提示，不影响正常记账
+            }
+        }
+
+        // 保存记账
+        function saveRecord() {
+            const amount = parseFloat(document.getElementById('amount').value);
+            const remark = document.getElementById('remark').value.trim();
+            const category = document.getElementById('category').value;
+            const date = document.getElementById('date').value;
+
+            if (!amount || amount <= 0) {
+                alert('请输入有效金额');
+                return;
+            }
+
+            const record = {
+                id: Date.now(),
+                amount: amount,
+                type: currentType,
+                category: category,
+                remark: remark,
+                date: date,
+                createTime: new Date().toISOString()
+            };
+
+            const records = getRecords();
+            records.unshift(record);
+            localStorage.setItem('bill_records', JSON.stringify(records));
+
+            // 清空输入
+            document.getElementById('amount').value = '';
+            document.getElementById('remark').value = '';
+            
+            renderRecentList();
+            alert('记账成功');
+        }
+
+        // 获取所有记录
+        function getRecords() {
+            const data = localStorage.getItem('bill_records');
+            return data ? JSON.parse(data) : [];
+        }
+
+        // 渲染最近记录
+        function renderRecentList() {
+            const records = getRecords().slice(0, 10);
+            const container = document.getElementById('recentList');
+            
+            if (records.length === 0) {
+                container.innerHTML = '<div class="tip">暂无记录</div>';
+                return;
+            }
+
+            container.innerHTML = records.map(item => `
+                <div class="record-item">
+                    <div class="record-left">
+                        <div class="category">${item.category}</div>
+                        <div class="remark">${item.remark || '无备注'} · ${item.date}</div>
+                    </div>
+                    <div class="record-amount ${item.type}">
+                        ${item.type === 'income' ? '+' : '-'}¥${item.amount.toFixed(2)}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 页面切换
+        function switchPage(page) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+            document.getElementById(`page-${page}`).classList.add('active');
+            event.currentTarget.classList.add('active');
+
+            if (page === 'stat') {
+                renderStats();
+            }
+        }
+
+        // 子标签切换
+        function switchSubTab(tab) {
+            document.querySelectorAll('.tab-sub-item').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.sub-page').forEach(p => p.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+            document.getElementById(`sub-${tab}`).classList.add('active');
+
+            if (tab === 'category') renderCategoryChart();
+            if (tab === 'month') renderMonthChart();
+        }
+
+        // 渲染统计
+        function renderStats() {
+            const records = getRecords();
+            const now = new Date();
+            const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+            
+            const monthExpense = records
+                .filter(r => r.type === 'expense' && r.date.startsWith(currentMonth))
+                .reduce((sum, r) => sum + r.amount, 0);
+            
+            document.getElementById('monthExpense').textContent = `¥${monthExpense.toFixed(2)}`;
+            renderDayList();
+        }
+
+        // 每日明细
+        function renderDayList() {
+            const records = getRecords();
+            const now = new Date();
+            const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+            
+            const monthRecords = records.filter(r => r.date.startsWith(currentMonth));
+            const dayMap = {};
+            
+            monthRecords.forEach(r => {
+                if (!dayMap[r.date]) dayMap[r.date] = { income: 0, expense: 0 };
+                dayMap[r.date][r.type] += r.amount;
+            });
+
+            const days = Object.keys(dayMap).sort().reverse();
+            const container = document.getElementById('dayList');
+            
+            if (days.length === 0) {
+                container.innerHTML = '<div class="tip">本月暂无记录</div>';
+                return;
+            }
+
+            container.innerHTML = days.map(day => `
+                <div class="record-item">
+                    <div class="record-left">
+                        <div class="category">${day.slice(5)}</div>
+                    </div>
+                    <div>
+                        <span style="color:#ff4d4f; margin-right:12px;">支 ¥${dayMap[day].expense.toFixed(2)}</span>
+                        <span style="color:#52c41a;">收 ¥${dayMap[day].income.toFixed(2)}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 分类占比饼图
+        function renderCategoryChart() {
+            const records = getRecords();
+            const now = new Date();
+            const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+            
+            const expenseRecords = records.filter(r => r.type === 'expense' && r.date.startsWith(currentMonth));
+            const catMap = {};
+            expenseRecords.forEach(r => {
+                catMap[r.category] = (catMap[r.category] || 0) + r.amount;
+            });
+
+            const labels = Object.keys(catMap);
+            const data = Object.values(catMap);
+
+            if (categoryChart) categoryChart.destroy();
+            const ctx = document.getElementById('categoryChart').getContext('2d');
+            categoryChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: ['#1677ff','#52c41a','#faad14','#ff4d4f','#722ed1','#13c2c2','#eb2f96','#8c8c8c']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false
+                }
+            });
+        }
+
+        // 月度趋势图
+        function renderMonthChart() {
+            const records = getRecords();
+            const monthMap = {};
+            
+            records.forEach(r => {
+                const month = r.date.slice(0, 7);
+                if (!monthMap[month]) monthMap[month] = { income: 0, expense: 0 };
+                monthMap[month][r.type] += r.amount;
+            });
+
+            const months = Object.keys(monthMap).sort();
+            const expenseData = months.map(m => monthMap[m].expense);
+            const incomeData = months.map(m => monthMap[m].income);
+
+            if (monthChart) monthChart.destroy();
+            const ctx = document.getElementById('monthChart').getContext('2d');
+            monthChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: months,
+                    datasets: [
+                        { label: '支出', data: expenseData, borderColor: '#ff4d4f', fill: false, tension: 0.3 },
+                        { label: '收入', data: incomeData, borderColor: '#52c41a', fill: false, tension: 0.3 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false
+                }
+            });
+        }
+
+        // 保存API Key
+        function saveApiKey() {
+            const key = document.getElementById('apiKey').value.trim();
+            localStorage.setItem('deepseek_api_key', key);
+            alert('密钥已保存');
+        }
+
+        // 导出数据
+        function exportData() {
+            const data = localStorage.getItem('bill_records') || '[]';
+            const blob = new Blob([data], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `记账备份_${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // 导入数据
+        function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data)) {
+                        localStorage.setItem('bill_records', JSON.stringify(data));
+                        renderRecentList();
+                        alert('导入成功');
+                    } else {
+                        alert('文件格式错误');
+                    }
+                } catch {
+                    alert('导入失败');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // 清空数据
+        function clearAllData() {
+            if (confirm('确定要清空所有记账数据吗？此操作不可恢复！')) {
+                localStorage.removeItem('bill_records');
+                renderRecentList();
+                alert('已清空');
+            }
+        }
+    </script>
+</body>
+</html>
